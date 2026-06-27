@@ -1,0 +1,73 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --radius: 0.5rem;
+  }
+
+  .container {
+    @apply mx-auto px-4 lg:px-6 !max-w-[1600px];
+  }
+
+  .wrapper {
+    @apply py-10 md:py-12 xl:py-14;
+  }
+}
+
+body {
+  font-size: 14px;
+  background-color: #fafafc;
+}
+.swiper-wrapper {
+  padding-bottom: 1rem;
+  padding-left: 1rem;
+  padding-right: 1rem;
+}
+.home_intro .swiper-button-prev,
+.home_intro .swiper-button-next {
+  color: #000;
+  width: 35px;
+  height: 35px;
+  border-radius: 50%;
+  background-color: #fafafc;
+}
+
+.home_intro .swiper-button-prev::after,
+.home_intro .swiper-button-next::after {
+  font-size: 1.1rem;
+}
+
+.home_slider .swiper-button-next {
+  background-color: transparent !important;
+}
+
+.home_slider .swiper-button-prev {
+  background-color: transparent !important;
+}
+
+.home_slider .swiper-pagination-bullet {
+  background-color: #e5e5e572;
+  width: 10px;
+  height: 8px;
+  border-radius: 2px;
+}
+
+.home_slider .swiper-pagination-bullet.swiper-pagination-bullet-active {
+  width: 25px;
+}
+
+.swiper-button-prev,
+.swiper-button-next {
+  color: #fff !important;
+}
+
+.swiper-button-prev:after,
+.swiper-button-next:after {
+  font-size: 1.5rem !important;
+}
+
+.handle-pagination-slider {
+  padding-bottom: 3rem !important;
+}

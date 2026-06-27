@@ -1,0 +1,387 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "./generated"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id       String    @id @default(uuid())
+  password String?
+  email    String?   @unique
+  mobile   String    @unique
+  role     RoleEnums @default(USER)
+  isAdmin  Boolean   @default(false)
+
+  firstName    String?
+  lastName     String?
+  nationalCode String?
+  job          String?
+
+  otp       Otp[]
+  addresses UserAddress[]
+  orders    Order[]
+  cart      Cart[]
+  tickets   Ticket[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  comments  Comment[]
+
+  @@index([mobile, email])
+}
+
+enum RoleEnums {
+  ADMIN
+  USER
+}
+
+model Otp {
+  id        String   @id @default(uuid())
+  code      String
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  expireAt  DateTime
+
+  @@index([userId])
+}
+
+model Order {
+  id            String          @id @default(uuid())
+  followUpCode  String?         @unique // refId
+  orderStatus   OrderStatusEnum @default(PENDING)
+  shipPrice     Int?
+  discountPrice Int?
+  grandTotal    Float
+  notes         String?
+
+  cardPan               String?
+  cardHash              String?
+  zarinpal_response_fee Int? // fee
+
+  address   UserAddress? @relation(fields: [addressId], references: [id])
+  addressId String?
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId String
+
+  items OrderItem[]
+
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  province   Province? @relation(fields: [provinceId], references: [id])
+  provinceId Int?
+  city       City?     @relation(fields: [cityId], references: [id])
+  cityId     Int?
+
+  @@index([id, followUpCode, userId])
+}
+
+model OrderItem {
+  id       String @id @default(uuid())
+  quantity Int
+  price    Int // قیمت در زمان خرید
+
+  variant Json?
+
+  order   Order  @relation(fields: [orderId], references: [id])
+  orderId String
+
+  product   Product @relation(fields: [productId], references: [id])
+  productId String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([orderId, productId])
+}
+
+enum OrderStatusEnum {
+  PENDING
+  CONFIRMED
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+  RETURNED
+}
+
+model UserAddress {
+  id           String   @id @default(uuid())
+  addressName  String
+  owner        String
+  neighberhood String
+  addresDetail String
+  postalCode   String
+  userId       String?
+  latitude     Float?
+  longitude    Float?
+  provincesId  Int
+  citiesId     Int
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  unitNumber   String?
+  orders       Order[]
+  cities       City     @relation(fields: [citiesId], references: [id])
+  provinces    Province @relation(fields: [provincesId], references: [id])
+  user         User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([id, userId, provincesId, citiesId])
+}
+
+model Cart {
+  id       String @id @default(uuid())
+  quantity Int
+  price    Int
+  oldPrice Int?
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId String
+
+  product     Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  productId   String
+  productName String
+  thumbnail   String
+  variant     Json?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, productId])
+  @@index([userId])
+  @@index([productId])
+}
+
+model Province {
+  id     Int     @id @unique @default(autoincrement())
+  label  String
+  value  String  @unique
+  cities City[]
+  orders Order[]
+
+  addresses UserAddress[]
+}
+
+model City {
+  id    Int    @id @unique @default(autoincrement())
+  label String
+  value String @unique
+
+  province       Province?     @relation(fields: [province_id], references: [id])
+  province_id    Int?
+  province_value String?
+  orders         Order[]
+  addresses      UserAddress[]
+}
+
+model Ticket {
+  id       String         @id @default(uuid())
+  subject  String
+  message  String
+  status   TicketStatus   @default(OPEN)
+  priority TicketPriority @default(NORMAL)
+
+  replies TicketReply[]
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([id, status])
+}
+
+model TicketReply {
+  id      String  @id @default(uuid())
+  message String
+  isAdmin Boolean @default(false)
+
+  ticket   Ticket @relation(fields: [ticketId], references: [id])
+  ticketId String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([id, ticketId])
+}
+
+enum TicketStatus {
+  OPEN
+  ANSWERED
+  CLOSED
+}
+
+enum TicketPriority {
+  LOW
+  NORMAL
+  HIGH
+}
+
+model Articles {
+  id          String    @id @default(uuid())
+  title       String    @unique
+  googleTitle String?
+  description String
+  slug        String    @unique
+  thumbnail   String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  content     String?
+  isPublished Boolean   @default(false)
+  comments    Comment[]
+
+  @@index([slug, id])
+}
+
+model Product {
+  id          String   @id @default(uuid())
+  title       String   @unique
+  googleTitle String?
+  description String
+  slug        String   @unique
+  thumbnail   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  content     String?
+  aiKeywords  String[]
+
+  brandId String?
+  brand   Brand?  @relation(fields: [brandId], references: [id])
+
+  categoryId String?
+  category   Category? @relation(fields: [categoryId], references: [id])
+
+  currentPrice Int
+  oldPrice     Int?
+
+  // برای محاسبه ارسال
+  weight Int? @default(0) // وزن به گرم
+  length Int? // طول به میلیمتر
+  width  Int? // عرض به میلیمتر
+  height Int? // ارتفاع به میلیمتر
+
+  technicalInfo Json?
+  variants      Json?
+
+  isPublished   Boolean @default(false) // نمایش توی سایت
+  isFragile     Boolean @default(false) // آیا کالا شکننده است؟
+  isMostPopular Boolean @default(false) // محصول پرفروش
+  isInDiscount  Boolean @default(false) // تخفیف ویژه
+  isAvailable   Boolean @default(true) // موجودی
+  isDailyOffer  Boolean @default(false) // تخفیف روز
+
+  gallery           String[]
+  aparatVideo       String?
+  cart              Cart[]
+  comments          Comment[]
+  orderItems        OrderItem[]
+  productAttributes ProductAttribute[]
+
+  @@index([slug, id, brandId, categoryId])
+}
+
+model ProductAttribute {
+  id    String  @id @default(uuid())
+  name  String
+  value String
+  image String?
+  color String?
+
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, name, value])
+  @@index([productId])
+}
+
+model Category {
+  id          String   @id @default(uuid())
+  title       String   @unique
+  googleTitle String?
+  description String
+  slug        String   @unique
+  thumbnail   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  content     String?
+  isPublished Boolean  @default(false)
+
+  parentCategoryId String?
+  parentCategory   Category?  @relation("ParentCategories", fields: [parentCategoryId], references: [id])
+  childCategories  Category[] @relation("ParentCategories")
+
+  comments Comment[]
+  products Product[]
+  brands   Brand[]   @relation("BrandsToCategories")
+
+  @@index([slug, id, parentCategoryId])
+}
+
+model Brand {
+  id          String     @id @default(uuid())
+  title       String     @unique
+  googleTitle String?
+  description String
+  slug        String     @unique
+  thumbnail   String?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  content     String?
+  isPublished Boolean    @default(false)
+  products    Product[]
+  categories  Category[] @relation("BrandsToCategories")
+
+  @@index([id, slug])
+}
+
+model Comment {
+  id          String   @id @default(uuid())
+  username    String
+  phoneNumber String
+  score       Int?
+  image       String?
+  content     String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  isPublished Boolean  @default(false)
+  adminAnswer String?
+
+  user   User?   @relation(fields: [userId], references: [id])
+  userId String?
+
+  articles   Articles? @relation(fields: [articlesId], references: [id])
+  articlesId String?
+
+  product   Product? @relation(fields: [productId], references: [id])
+  productId String?
+
+  category   Category? @relation(fields: [categoryId], references: [id])
+  categoryId String?
+
+  @@index([id])
+}
+
+model Slider {
+  id         String   @id @default(uuid())
+  url        String
+  alt        String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  desktopUrl String
+  mobileUrl  String
+
+  @@index([id])
+}
+
+model Message {
+  id        Int      @id @default(autoincrement())
+  name      String
+  mobile    String
+  subject   String?
+  message   String
+  createdAt DateTime @default(now())
+}

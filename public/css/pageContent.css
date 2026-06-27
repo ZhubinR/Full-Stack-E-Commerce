@@ -1,0 +1,126 @@
+.pageContent {
+  line-height: 1.75;
+}
+
+.pageContent::after {
+  content: '';
+  display: block;
+  clear: both;
+}
+
+.pageContent p {
+  font-weight: 300;
+  margin-bottom: 0.6rem;
+}
+
+.pageContent iframe {
+  display: block;
+  width: 100%;
+  height: 420px;
+}
+
+.pageContent a {
+  text-decoration: none;
+  color: #0e44c3;
+}
+
+.pageContent a:hover {
+  text-decoration: underline;
+}
+
+.pageContent strong {
+  font-weight: 700;
+}
+
+.pageContent h2,
+.pageContent h3,
+.pageContent h4 {
+  font-weight: 700;
+  margin-bottom: 1rem;
+}
+
+.pageContent h2 {
+  font-size: 1.5em;
+}
+
+.pageContent h3 {
+  font-size: 1.35em;
+}
+
+.pageContent h4 {
+  font-size: 1.2em;
+}
+
+/* .pageContent blockquote {
+    text-align: center;
+    font-size: 1.2em;
+    margin: 2rem auto;
+    padding: 2rem 3rem;
+    border: 2px solid #ccc;
+    max-width: 80%;
+    position: relative;
+  }
+  
+  .pageContent blockquote:before {
+    content: "❝";
+    position: absolute;
+    top: -10px;
+    left: -20px;
+    width: 70px;
+    text-align: left;
+    font-size: 4rem;
+    color: #ff4040;
+    background-color: #fff;
+    line-height: 70px;
+  }
+  
+  .pageContent blockquote:after {
+    content: "❞";
+    position: absolute;
+    bottom: -40px;
+    right: -20px;
+    width: 70px;
+    text-align: right;
+    font-size: 4rem;
+    color: #ff4040;
+    background-color: #fff;
+    line-height: 90px;
+  } */
+
+@media (max-width: 991px) {
+  .pageContent iframe {
+    height: 360px;
+  }
+}
+
+@media (max-width: 576px) {
+  .pageContent iframe {
+    height: 260px;
+  }
+
+  .pageContent h2,
+  .pageContent h3 {
+    font-size: 1.25em;
+  }
+}
+
+.pageContent ol,
+.pageContent ul {
+  padding-right: 1.5rem;
+  font-weight: 300;
+  margin-top: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+.pageContent ol li,
+.pageContent ul li {
+  margin: 0.25rem 0;
+}
+
+.pageContent ol {
+  list-style-type: decimal;
+}
+
+.pageContent ul {
+  list-style-type: disc;
+}

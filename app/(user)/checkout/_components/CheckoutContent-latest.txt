@@ -1,0 +1,681 @@
+'use client';
+
+import type React from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useForm, Controller, UseFormRegister, FieldErrors, Control } from 'react-hook-form';
+import { v4 as uuid } from 'uuid';
+import { Loader2 } from 'lucide-react';
+import Image from 'next/image';
+import Link from 'next/link';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import { Separator } from '@/components/ui/separator';
+import { formatRialToToman } from '@/utils/formatRialToToman';
+import { toPersianNumbers } from '@/utils/toPersianNumbers';
+import { GetUserCart } from '@/actions/cart';
+import { CreatePaymentRequest, IPaymentRequestData } from '@/actions/payment';
+import { CreateUserAddress } from '@/actions/user/address';
+import { GetCityByProvinceId } from '@/actions/general';
+import { toast } from '@/hooks/use-toast';
+import type { ICartItemDisplay } from '@/interfaces/ICart';
+import { ProvinceSelect } from '@/components/cart/ProvinceSelect';
+import { CitySelect } from '@/components/cart/CitySelect';
+import type { ICitySchema, IProvinceSchema } from '@/interfaces/IGeneral';
+import type { IUserAddress } from '@/interfaces/IUser';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+
+interface ICheckoutForm {
+  firstName: string;
+  lastName: string;
+  mobile: string;
+  addressDetail: string;
+  provinceId: number | null;
+  cityId: number | null;
+  postalCode: string;
+  notes?: string;
+}
+
+interface IAddressFormFieldsProps {
+  register: UseFormRegister<ICheckoutForm>;
+  errors: FieldErrors<ICheckoutForm>;
+  control: Control<ICheckoutForm>;
+  provinces: IProvinceSchema[];
+  cities: ICitySchema[];
+  loadingCities: boolean;
+  selectedProvince: IProvinceSchema | null;
+  selectedCity: ICitySchema | null;
+  handleProvinceChange: (province: IProvinceSchema | null) => void;
+  handleCityChange: (city: ICitySchema | null) => void;
+}
+
+interface IProps {
+  provinces: IProvinceSchema[];
+  userAddresses: IUserAddress[] | null;
+}
+
+function CheckoutContent({ provinces, userAddresses }: IProps) {
+  const [cartItems, setCartItems] = useState<ICartItemDisplay[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [cities, setCities] = useState<ICitySchema[]>([]);
+  const [loadingCities, setLoadingCities] = useState(false);
+  const [selectedProvince, setSelectedProvince] = useState<IProvinceSchema | null>(null);
+  const [selectedCity, setSelectedCity] = useState<ICitySchema | null>(null);
+
+  const hasExistingAddresses = useMemo(
+    () => userAddresses && userAddresses.length > 0,
+    [userAddresses],
+  );
+  const [isAddingNewAddress, setIsAddingNewAddress] = useState(!hasExistingAddresses);
+  const [selectedAddressId, setSelectedAddressId] = useState<string | null>(null);
+
+  const SHIPPING_COST = 700000; // 70,000 تومان به ریال
+
+  const {
+    register,
+    handleSubmit,
+    control,
+    setValue,
+    formState: { errors, isValid },
+    // trigger,
+  } = useForm<ICheckoutForm>({
+    mode: 'onChange',
+    defaultValues: {
+      firstName: '',
+      lastName: '',
+      mobile: '',
+      addressDetail: '',
+      provinceId: null,
+      cityId: null,
+      postalCode: '',
+      notes: '',
+    },
+  });
+
+  // const watchedProvinceId = watch("provinceId")
+  // const watchedCityId = watch("cityId")
+
+  // استان تغییر کرد
+  const handleProvinceChange = useCallback(
+    async (province: IProvinceSchema | null) => {
+      setSelectedProvince(province);
+      setSelectedCity(null);
+      setCities([]);
+      setValue('provinceId', province ? province.id : null, { shouldValidate: true });
+      setValue('cityId', null, { shouldValidate: true });
+
+      if (province) {
+        setLoadingCities(true);
+        try {
+          const result = await GetCityByProvinceId(province.id);
+          if (result.success && result.cities) {
+            const cityOptions: ICitySchema[] = result.cities.map((city) => ({
+              id: city.id,
+              value: city.id.toString(),
+              label: city.label,
+              province_id: city.province_id ?? null,
+              province_value: city.province_value ?? null,
+            }));
+            setCities(cityOptions);
+          } else {
+            toast({
+              title: 'خطا',
+              description: result.message || 'خطا در دریافت شهرها',
+              variant: 'destructive',
+            });
+          }
+        } catch (error: unknown) {
+          console.log(error);
+          toast({
+            title: 'خطا',
+            description: 'خطا در دریافت شهرها',
+            variant: 'destructive',
+          });
+        } finally {
+          setLoadingCities(false);
+        }
+      }
+      // Dependency array is empty because functions like setValue, setCities etc. are stable
+    },
+    [setValue],
+  );
+
+  // شهر تغییر کرد
+  const handleCityChange = useCallback(
+    (city: ICitySchema | null) => {
+      setSelectedCity(city);
+      setValue('cityId', city ? Number.parseInt(city.value) : null, { shouldValidate: true });
+    },
+    [setValue],
+  );
+
+  // Handler for selecting an existing address from the dropdown
+  const handleAddressSelect = useCallback(
+    async (addressId: string) => {
+      if (!userAddresses) return;
+      const address = userAddresses.find((addr) => addr.id === addressId);
+
+      if (address) {
+        setSelectedAddressId(address.id);
+        setIsAddingNewAddress(false); // We are selecting, not adding
+
+        // Set basic form values
+        setValue('postalCode', address.postalCode);
+        setValue('addressDetail', address.addressDetail);
+
+        // Set province and trigger city loading
+        const province = provinces.find((p) => p.id === address.provinceId) || null;
+        setSelectedProvince(province);
+        setValue('provinceId', province ? province.id : null);
+        if (province) {
+          // Wait for cities to be loaded based on the selected province
+          await handleProvinceChange(province);
+        }
+
+        // Post-await: Set the city from the now-loaded list
+        // This part needs the cities to be loaded first, which handleProvinceChange does.
+        // We're using a short timeout to ensure the state has updated from the async call.
+        setTimeout(() => {
+          const city = cities.find((c) => c.id === address.cityId) || null;
+          if (city) {
+            setSelectedCity(city);
+            setValue('cityId', city.id);
+            // trigger(['cityId', 'provinceId', 'postalCode', 'addressDetail']);
+          }
+        }, 100); // Small delay to allow cities state to update
+      }
+    },
+    [
+      userAddresses,
+      provinces,
+      setValue,
+      handleProvinceChange,
+      cities,
+      setSelectedAddressId,
+      setIsAddingNewAddress,
+      setSelectedProvince,
+      setSelectedCity,
+    ],
+  );
+
+  useEffect(() => {
+    if (hasExistingAddresses && userAddresses && selectedAddressId === null) {
+      // Select the first address by default, but only if not already selected
+      handleAddressSelect(userAddresses[0].id);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasExistingAddresses, userAddresses]);
+
+  useEffect(() => {
+    fetchCartItems();
+  }, []);
+
+  const fetchCartItems = async () => {
+    try {
+      const result = await GetUserCart();
+      if (result?.success && result?.data) {
+        setCartItems(result.data);
+      } else {
+        toast({
+          title: 'خطا',
+          description: result.message || 'خطا در دریافت اطلاعات سبد خرید',
+          variant: 'destructive',
+        });
+        location.href = '/cart';
+      }
+    } catch (error: unknown) {
+      console.log(error);
+      toast({
+        title: 'خطا',
+        description: 'خطا در دریافت اطلاعات سبد خرید',
+        variant: 'destructive',
+      });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // NEW: Handler for the "Add New Address" button
+  const handleAddNewAddressClick = () => {
+    setIsAddingNewAddress(true);
+    setSelectedAddressId(null); // This now reliably clears the Select component
+
+    // Reset only the address-related fields
+    setValue('addressDetail', '');
+    setValue('provinceId', null);
+    setValue('cityId', null);
+    setValue('postalCode', '');
+    // trigger(); // Trigger validation update
+
+    // Reset local state for dropdowns
+    setSelectedProvince(null);
+    setSelectedCity(null);
+    setCities([]);
+  };
+
+  const calculateSubtotal = () => {
+    return cartItems.reduce((total, item) => total + item.price * item.quantity, 0);
+  };
+
+  const calculateTotal = () => {
+    return calculateSubtotal() + SHIPPING_COST;
+  };
+
+  const onSubmit = async (form: ICheckoutForm) => {
+    if (cartItems.length === 0) {
+      toast({
+        title: 'خطا',
+        description: 'سبد خرید شما خالی است',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    setSubmitting(true);
+    let finalAddressId = selectedAddressId;
+
+    try {
+      // If user is adding a new address, create it first
+      if (isAddingNewAddress) {
+        const addressResult = await CreateUserAddress({
+          id: uuid(),
+          addressName: 'آدرس تحویل',
+          cityId: form.cityId!,
+          provinceId: form.provinceId!,
+          postalCode: form.postalCode,
+          addressDetail: form.addressDetail,
+          buyerId: '', // Should be handled on the server
+          createdAt: new Date(),
+          updatedAt: new Date(),
+          reciverName: `${form.firstName} ${form.lastName}`,
+        });
+
+        if (!addressResult.success || !addressResult.data?.id) {
+          toast({
+            title: 'خطا در ثبت آدرس',
+            description: addressResult.message || 'اطلاعات آدرس جدید ذخیره نشد',
+            variant: 'destructive',
+          });
+          setSubmitting(false);
+          return;
+        }
+        finalAddressId = addressResult.data.id;
+      }
+
+      if (!finalAddressId) {
+        toast({
+          title: 'خطا',
+          description: 'آدرس تحویل انتخاب نشده است.',
+          variant: 'destructive',
+        });
+        setSubmitting(false);
+        return;
+      }
+
+      // Create payment request with the final address ID
+      const paymentData: IPaymentRequestData = {
+        amount: Math.floor(calculateTotal() / 10), // ریال به تومان
+        description: `خرید ${cartItems.length} محصول`,
+        customerInfo: {
+          ...form,
+          city: selectedCity?.label || '',
+        },
+        cartItems: cartItems.map((item) => ({
+          productId: item.productId,
+          quantity: item.quantity,
+          price: item.price,
+        })),
+        addressId: finalAddressId,
+      };
+
+      const result = await CreatePaymentRequest(paymentData);
+
+      if (result.success && result.url) {
+        window.location.href = result.url;
+      } else {
+        toast({
+          title: 'خطا در پرداخت',
+          description: result.message || 'خطا در ایجاد درخواست پرداخت',
+          variant: 'destructive',
+        });
+      }
+    } catch (error: unknown) {
+      console.log(error);
+      toast({
+        title: 'خطا',
+        description: 'خطا در پردازش پرداخت',
+        variant: 'destructive',
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="flex justify-center items-center min-h-[400px]">
+        <Loader2 className="h-8 w-8 animate-spin" />
+      </div>
+    );
+  }
+
+  if (cartItems.length === 0) {
+    return (
+      <div className="text-center py-12">
+        <h2 className="text-xl font-semibold mb-4">سبد خرید شما خالی است</h2>
+        <p className="text-gray-600 mb-6">برای ادامه خرید به صفحه محصولات بروید</p>
+        <Button asChild>
+          <Link href="/products">مشاهده محصولات</Link>
+        </Button>
+      </div>
+    );
+  }
+
+  //  component to hold the address fields to avoid repetition
+  const AddressFormFields = ({
+    register,
+    errors,
+    control,
+    provinces,
+    cities,
+    loadingCities,
+    selectedProvince,
+    selectedCity,
+    handleProvinceChange,
+    handleCityChange,
+  }: IAddressFormFieldsProps) => (
+    <>
+      <div>
+        <Label htmlFor="postalCode">
+          کد پستی <span className="text-red-500">*</span>
+        </Label>
+        <Input
+          id="postalCode"
+          {...register('postalCode', {
+            required: 'کد پستی الزامی است',
+            pattern: { value: /^\d{10}$/, message: 'کد پستی باید ۱۰ رقم باشد' },
+          })}
+        />
+        {errors.postalCode && (
+          <span className="text-xs text-red-500">{errors.postalCode.message}</span>
+        )}
+      </div>
+
+      <div>
+        <Label htmlFor="province">
+          استان <span className="text-red-500">*</span>
+        </Label>
+        <Controller
+          control={control}
+          name="provinceId"
+          rules={{ required: 'استان الزامی است' }}
+          render={({ field }) => (
+            <ProvinceSelect
+              provinces={provinces || []}
+              onProvinceChange={(province) => {
+                handleProvinceChange(province);
+                field.onChange(province ? province.id : null);
+              }}
+              selectedProvince={selectedProvince}
+            />
+          )}
+        />
+        {errors.provinceId && (
+          <span className="text-xs text-red-500">{errors.provinceId.message}</span>
+        )}
+      </div>
+
+      <div>
+        <Label htmlFor="city">
+          شهر <span className="text-red-500">*</span>
+        </Label>
+        {loadingCities ? (
+          <Button variant="outline" className="w-full justify-start bg-transparent" disabled>
+            <Loader2 className="h-4 w-4 animate-spin me-2" />
+            در حال بارگذاری...
+          </Button>
+        ) : (
+          <Controller
+            control={control}
+            name="cityId"
+            rules={{ required: 'شهر الزامی است' }}
+            render={({ field }) => (
+              <CitySelect
+                cities={cities}
+                onCityChange={(city) => {
+                  handleCityChange(city);
+                  field.onChange(city ? Number.parseInt(city.value) : null);
+                }}
+                selectedCity={selectedCity}
+                disabled={!selectedProvince}
+                disabledMessage="ابتدا استان را انتخاب کنید"
+              />
+            )}
+          />
+        )}
+        {errors.cityId && (
+          <span className="text-xs text-red-500">{errors.cityId.message as string}</span>
+        )}
+      </div>
+
+      <div className="col-start-1 col-end-3">
+        <Label htmlFor="address">
+          آدرس <span className="text-red-500">*</span>
+        </Label>
+        <Textarea
+          id="address"
+          {...register('addressDetail', {
+            required: 'آدرس الزامی است',
+            // minLength: { value: 5, message: 'حداقل ۵ کاراکتر' },
+          })}
+        />
+        {errors.addressDetail && (
+          <span className="text-xs text-red-500">{errors.addressDetail.message}</span>
+        )}
+      </div>
+    </>
+  );
+
+  return (
+    <div className="flex flex-wrap -mx-4 gap-y-8">
+      {/* فرم اطلاعات */}
+      <div className="w-full lg:w-3/5 px-4">
+        <Card>
+          <CardHeader>
+            <CardTitle>اطلاعات تحویل</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <Label htmlFor="firstName">
+                    نام <span className="text-red-500">*</span>
+                  </Label>
+                  <Input
+                    id="firstName"
+                    {...register('firstName', {
+                      required: 'نام الزامی است',
+                      minLength: { value: 2, message: 'حداقل ۲ کاراکتر' },
+                    })}
+                  />
+                  {errors.firstName && (
+                    <span className="text-xs text-red-500">{errors.firstName.message}</span>
+                  )}
+                </div>
+                <div>
+                  <Label htmlFor="lastName">
+                    نام خانوادگی <span className="text-red-500">*</span>
+                  </Label>
+                  <Input
+                    id="lastName"
+                    {...register('lastName', {
+                      required: 'نام خانوادگی الزامی است',
+                      minLength: { value: 2, message: 'حداقل ۲ کاراکتر' },
+                    })}
+                  />
+                  {errors.lastName && (
+                    <span className="text-xs text-red-500">{errors.lastName.message}</span>
+                  )}
+                </div>
+
+                <div>
+                  <Label htmlFor="mobile">
+                    شماره موبایل <span className="text-red-500">*</span>
+                  </Label>
+                  <Input
+                    id="mobile"
+                    {...register('mobile', {
+                      required: 'شماره موبایل الزامی است',
+                      maxLength: { value: 11, message: 'شماره موبایل باید ۱۱ رقم باشد' },
+                      minLength: { value: 11, message: 'شماره موبایل باید ۱۱ رقم باشد' },
+                      pattern: {
+                        value: /^09\d{9}$/,
+                        message: 'شماره موبایل معتبر نیست',
+                      },
+                    })}
+                  />
+                  {errors.mobile && (
+                    <span className="text-xs text-red-500">{errors.mobile.message}</span>
+                  )}
+                </div>
+
+                {hasExistingAddresses && (
+                  <div className="col-span-2">
+                    <Label>انتخاب آدرس</Label>
+                    <Select onValueChange={handleAddressSelect} value={selectedAddressId || ''}>
+                      <SelectTrigger dir="rtl">
+                        <SelectValue placeholder="یکی از آدرس‌های خود را انتخاب کنید..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {userAddresses?.map((addr) => (
+                          <SelectItem key={addr.id} value={addr.id} dir="rtl">
+                            {addr.addressDetail} ({addr.postalCode})
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <Button
+                      type="button"
+                      variant="link"
+                      className="p-0 h-auto mt-3 text-blue-500 !text-xs"
+                      onClick={handleAddNewAddressClick}
+                    >
+                      افزودن آدرس جدید؟
+                    </Button>
+                  </div>
+                )}
+
+                {/* Show fields if adding new address or if no addresses exist */}
+                {isAddingNewAddress && (
+                  <AddressFormFields
+                    register={register}
+                    errors={errors}
+                    control={control}
+                    provinces={provinces}
+                    cities={cities}
+                    loadingCities={loadingCities}
+                    selectedProvince={selectedProvince}
+                    selectedCity={selectedCity}
+                    handleProvinceChange={handleProvinceChange}
+                    handleCityChange={handleCityChange}
+                  />
+                )}
+
+                <div className="col-start-1 col-end-3">
+                  <Label htmlFor="notes">توضیحات (اختیاری)</Label>
+                  <Textarea
+                    id="notes"
+                    {...register('notes')}
+                    placeholder="توضیحات اضافی برای سفارش..."
+                  />
+                </div>
+              </div>
+
+              <Button type="submit" disabled={submitting || !isValid} className="w-full" size="lg">
+                {submitting ? (
+                  <>
+                    <Loader2 className="me-2 h-4 w-4 animate-spin" />
+                    در حال پردازش...
+                  </>
+                ) : (
+                  'پرداخت و تکمیل سفارش'
+                )}
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* خلاصه سفارش */}
+      <div className="w-full lg:w-2/5 px-4">
+        <Card className="lg:sticky lg:top-8">
+          <CardHeader>
+            <CardTitle>خلاصه سفارش</CardTitle>
+          </CardHeader>
+          <Separator />
+          <CardContent className="space-y-4">
+            {/* محصولات */}
+            <div className="space-y-3">
+              {cartItems.map((item) => (
+                <div key={item.id} className="flex items-center gap-3 p-3 border rounded-lg">
+                  <div className="relative w-16 h-16 flex-shrink-0">
+                    <Image
+                      src={item.thumbnail || '/placeholder.svg?height=64&width=64'}
+                      alt={item.productName}
+                      fill
+                      className="object-cover rounded"
+                    />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <h4 className="font-medium text-sm truncate">{item.productName}</h4>
+                    <p className="text-sm text-gray-600">
+                      تعداد: {toPersianNumbers(item.quantity.toString())}
+                    </p>
+                  </div>
+                  <div className="text-left">
+                    <p className="font-semibold">
+                      {toPersianNumbers(formatRialToToman(item.price * item.quantity))} تومان
+                    </p>
+                    {item.oldPrice && (
+                      <p className="text-sm text-gray-500 line-through">
+                        {toPersianNumbers(formatRialToToman(item.oldPrice * item.quantity))} تومان
+                      </p>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* محاسبات */}
+            <div className="space-y-2">
+              <div className="flex justify-between">
+                <span>جمع محصولات:</span>
+                <span>{toPersianNumbers(formatRialToToman(calculateSubtotal()))} تومان</span>
+              </div>
+              <div className="flex justify-between">
+                <span>هزینه ارسال:</span>
+                <span>{toPersianNumbers(formatRialToToman(SHIPPING_COST))} تومان</span>
+              </div>
+              <Separator />
+              <div className="flex justify-between font-bold text-lg">
+                <span>مجموع کل:</span>
+                <span>{toPersianNumbers(formatRialToToman(calculateTotal()))} تومان</span>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+export default CheckoutContent;
